@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Proje Orion - Kontrol Paneli</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script> </head>
+<body>
+    <div class="container mt-4">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h2>Proje Orion v2 - Kontrol Paneli</h2>
+            <a href="/settings" class="btn btn-secondary">Strateji Ayarları</a>
+        </div>
+        <div class="row">
+            <div class="col-md-4 mb-4">
+                <div class="card h-100">
+                    <div class="card-header">Manuel İşlem & Pozisyon Yönetimi</div>
+                    <div class="card-body">
+                        <form action="/trade" method="POST">
+                            <div class="mb-3"><label for="symbol" class="form-label">Parite</label><select class="form-select" id="symbol" name="symbol">{% for sym in config.TARGET_SYMBOLS %}<option value="{{ sym }}">{{ sym }}</option>{% endfor %}</select></div>
+                            <div class="mb-3"><label for="quantity" class="form-label">Miktar (Yeni Alım/Ekleme için)</label><input type="number" step="0.000001" class="form-control" id="quantity" name="quantity"></div>
+                            <hr><p class="text-muted small">Pozisyon Güncelleme (TP/SL)</p>
+                            <div class="mb-3"><label for="take_profit" class="form-label">Yeni Kâr Al Fiyatı (TP)</label><input type="number" step="0.0001" class="form-control" id="take_profit" name="take_profit" placeholder="Boş bırakırsanız değişmez"></div>
+                            <div class="mb-3"><label for="stop_loss" class="form-label">Yeni Zarar Durdur Fiyatı (SL)</label><input type="number" step="0.0001" class="form-control" id="stop_loss" name="stop_loss" placeholder="Boş bırakırsanız değişmez"></div>
+                            <div class="d-grid gap-2"><button type="submit" name="action" value="BUY_OR_UPDATE" class="btn btn-success">POZİSYON AÇ / GÜNCELLE</button><button type="submit" name="action" value="SELL" class="btn btn-danger mt-2">SEÇİLİ POZİSYONU KAPAT</button></div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-8 mb-4">
+                <div class="card">
+                    <div class="card-header">Performans Raporu (Sanal)</div>
+                    <div class="card-body">
+                        <h5 class="card-title">Toplam K/Z (Net): <span id="pnl-value">...</span></h5>
+                        <p class="card-text">Kazanan İşlem: <span id="win-count">...</span> | Kaybeden İşlem: <span id="loss-count">...</span></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="card mb-4">
+            <div class="card-header">Performans Grafiği (Equity Curve)</div>
+            <div class="card-body">
+                <canvas id="pnlChart"></canvas>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-header">Aktif Pozisyonlar</div>
+            <div class="card-body" id="positions-container"></div>
+        </div>
+    </div>
+
+    <script>
+        let pnlChart = null; // Grafik nesnesini global olarak tut
+        function updateDashboard() {
+            fetch('/api/state')
+                .then(response => response.json())
+                .then(state => {
+                    const pnlValue = document.getElementById('pnl-value');
+                    const pnl = state.stats.total_pnl_usd.toFixed(2);
+                    pnlValue.textContent = `${pnl} USDT`;
+                    pnlValue.className = pnl >= 0 ? 'text-success' : 'text-danger';
+                    document.getElementById('win-count').textContent = state.stats.win_count;
+                    document.getElementById('loss-count').textContent = state.stats.loss_count;
+                    
+                    const positionsContainer = document.getElementById('positions-container');
+                    const hasPositions = Object.keys(state.positions).length > 0;
+                    if (hasPositions) {
+                        let tableHtml = `<table class="table table-striped"><thead><tr><th>Sembol</th><th>Ort. Giriş Fiyatı</th><th>Miktar</th><th>Take Profit</th><th>Stop Loss</th><th>En Yüksek Fiyat (Trailing)</th></tr></thead><tbody>`;
+                        for (const symbol in state.positions) {
+                            const pos = state.positions[symbol];
+                            const takeProfit = pos.take_profit ? pos.take_profit.toFixed(4) : '<span class="text-muted">Yok</span>';
+                            const stopLoss = pos.stop_loss ? pos.stop_loss.toFixed(4) : '<span class="text-muted">Yok</span>';
+                            tableHtml += `<tr><td>${symbol}</td><td>${pos.entry_price.toFixed(4)}</td><td>${pos.quantity.toFixed(6)}</td><td>${takeProfit}</td><td>${stopLoss}</td><td>${(pos.highest_price || pos.entry_price).toFixed(4)}</td></tr>`;
+                        }
+                        tableHtml += `</tbody></table>`;
+                        positionsContainer.innerHTML = tableHtml;
+                    } else {
+                        positionsContainer.innerHTML = '<p class="text-center text-muted">Şu anda açık pozisyon bulunmamaktadır.</p>';
+                    }
+
+                    // GRAFİK GÜNCELLEME MANTIĞI
+                    const history = state.stats.pnl_history || [];
+                    const ctx = document.getElementById('pnlChart').getContext('2d');
+                    if (pnlChart) {
+                        pnlChart.data.labels = history.map(d => new Date(d.timestamp));
+                        pnlChart.data.datasets[0].data = history.map(d => d.cumulative_pnl);
+                        pnlChart.update();
+                    } else {
+                        pnlChart = new Chart(ctx, {
+                            type: 'line',
+                            data: {
+                                labels: history.map(d => new Date(d.timestamp)),
+                                datasets: [{
+                                    label: 'Toplam Kâr/Zarar (USDT)',
+                                    data: history.map(d => d.cumulative_pnl),
+                                    borderColor: 'rgb(75, 192, 192)',
+                                    tension: 0.1
+                                }]
+                            },
+                            options: {
+                                scales: {
+                                    x: { type: 'time', time: { unit: 'minute' } },
+                                    y: { beginAtZero: true }
+                                }
+                            }
+                        });
+                    }
+                })
+        }
+        document.addEventListener('DOMContentLoaded', updateDashboard);
+        setInterval(updateDashboard, 5000);
+    </script>
+</body>
+</html>

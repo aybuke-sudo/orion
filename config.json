@@ -1,0 +1,20 @@
+{
+    "TARGET_SYMBOLS": [
+        "BTCUSDT",
+        "ETHUSDT",
+        "SOLUSDT"
+    ],
+    "TRADE_QUANTITY_USDT": 15,
+    "KLINE_INTERVAL": "5m",
+    "BB_PERIOD": 20,
+    "BB_STDDEV": 2.0,
+    "RSI_PERIOD": 14,
+    "RSI_OVERSOLD": 30,
+    "SMA_PERIOD_LONG": 200,
+    "ADX_PERIOD": 14,
+    "ADX_THRESHOLD": 25,
+    "TRAILING_STOP_PCT": 0.04,
+    "STATE_FILE_PATH": "bot_state.json",
+    "LOG_FILE_PATH": "bot_activity.log",
+    "LOOP_INTERVAL_SECONDS": 10
+}
